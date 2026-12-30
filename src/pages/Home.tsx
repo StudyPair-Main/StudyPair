@@ -1,4 +1,4 @@
-import { useState, type SubmitEvent } from "react";
+import { useState, type SubmitEvent, useMemo} from "react";
 import {
     Search,
     Plus,
@@ -13,122 +13,87 @@ import {
     LogOut,
     Sparkles,
 } from "lucide-react";
-
-type RequestStatus = "open" | "matched";
-
-interface Topic {
-    id: string;
-    course: string;
-    name: string;
-}
-
-interface StudyRequest {
-    id: string;
-    user_name: string;
-    department: string;
-    topic_id: string;
-    course: string;
-    topic_name: string;
-    note: string;
-    start_time: string;
-    duration_minutes: number;
-    max_members: number;
-    current_members: number;
-    status: RequestStatus;
-}
-
-// Mock data matching your simplified tables (swap with FastAPI /topics & /study-requests)
-const MOCK_TOPICS: Topic[] = [
-    { id: "t1", course: "MTH 201", name: "Discrete Math" },
-    { id: "t2", course: "CSC 204", name: "SQL & Databases" },
-    { id: "t3", course: "CSC 202", name: "Data Structures" },
-    { id: "t4", course: "MTH 202", name: "Linear Algebra" },
-    { id: "t5", course: "SEN 201", name: "Software Requirements" },
-];
-
-const INITIAL_REQUESTS: StudyRequest[] = [
-    {
-        id: "r1",
-        user_name: "Tunde O.",
-        department: "Software Eng",
-        topic_id: "t1",
-        course: "MTH 201",
-        topic_name: "Discrete Math",
-        note: "Reviewing graph theory & recurrence relations for tomorrow's quiz.",
-        start_time: "Today, 4:00 PM",
-        duration_minutes: 45,
-        max_members: 2,
-        current_members: 1,
-        status: "open",
-    },
-    {
-        id: "r2",
-        user_name: "Adaeze K.",
-        department: "Computer Sci",
-        topic_id: "t2",
-        course: "CSC 204",
-        topic_name: "SQL & Databases",
-        note: "Practicing joins, subqueries, and foreign key constraints. Let's crush it!",
-        start_time: "Today, 5:30 PM",
-        duration_minutes: 60,
-        max_members: 3,
-        current_members: 1,
-        status: "open",
-    },
-    {
-        id: "r3",
-        user_name: "Chidi M.",
-        department: "Info Tech",
-        topic_id: "t3",
-        course: "CSC 202",
-        topic_name: "Data Structures",
-        note: "Walking through linked lists, stacks, and binary tree traversals.",
-        start_time: "Tomorrow, 10:00 AM",
-        duration_minutes: 90,
-        max_members: 4,
-        current_members: 2,
-        status: "open",
-    },
-    {
-        id: "r4",
-        user_name: "Zainab B.",
-        department: "Software Eng",
-        topic_id: "t4",
-        course: "MTH 202",
-        topic_name: "Linear Algebra",
-        note: "Solving eigenvalues and matrix transformation practice sets.",
-        start_time: "Today, 7:00 PM",
-        duration_minutes: 60,
-        max_members: 2,
-        current_members: 2,
-        status: "matched",
-    },
-];
+import toast from "react-hot-toast";
+import axios from "axios";
+import {useQuery, useMutation, useQueryClient} from "@tanstack/react-query";
+import {createStudyRoom, fetchMyRooms, fetchOpenRooms, fetchTopics, joinStudyRoom, type StudyRequestOut, type TopicOut,} from "../lib/roomsApi";
+import {useNavigate, Link} from "react-router"
+import {useMe} from "../lib/useMe.ts";
+import {clearToken, getToken} from "../lib/api.ts";
 
 export default function Home() {
-    const [requests, setRequests] = useState<StudyRequest[]>(INITIAL_REQUESTS);
-    const [search, setSearch] = useState("");
-    const [selectedTopic, setSelectedTopic] = useState<string>("all");
-    const [statusFilter, setStatusFilter] = useState<"all" | RequestStatus>("open");
-    const [showProfileBanner, setShowProfileBanner] = useState(true);
 
-    // Post Request modal state
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [newTopicId, setNewTopicId] = useState(MOCK_TOPICS[0].id);
+    const [newTopicId, setNewTopicId] = useState("");
     const [newStartTime, setNewStartTime] = useState("");
     const [newDuration, setNewDuration] = useState(60);
     const [newMaxMembers, setNewMaxMembers] = useState(2);
     const [newNote, setNewNote] = useState("");
 
-    // Track pods the current user joined/created
-    const [myPods, setMyPods] = useState<StudyRequest[]>([INITIAL_REQUESTS[3]]);
+    const navigate=useNavigate();
+    const queryClient = useQueryClient();
+    const {data: me} = useMe();
+    const hasToken = Boolean(getToken());
 
-    const filteredRequests = requests.filter((req) => {
+    const [search, setSearch] = useState("");
+    const [selectedTopic, setSelectedTopic] = useState<string>("all");
+    const [statusFilter, setStatusFilter] = useState<"all" | "open" | "matched">("open");
+    const [showProfileBanner, setShowProfileBanner] = useState(true);
+    const [isModalOpen, setIsModalOpen] = useState(false);
+
+
+
+
+    const topicsQuery = useQuery({
+        queryKey: ["topics", search.trim()],
+        queryFn: () => fetchTopics(search.trim() || undefined),
+        enabled: hasToken,
+        retry: false,
+    });
+
+    const openRoomsQuery = useQuery({
+        queryKey: ["rooms", "open"],
+        queryFn: fetchOpenRooms,
+        retry: false,
+    });
+
+    const myRoomsQuery = useQuery({
+        queryKey: ["rooms", "mine"],
+        queryFn: fetchMyRooms,
+        enabled: hasToken,
+        retry: false,
+    });
+
+    const topics: TopicOut[] = topicsQuery.data ?? [];
+
+    const allRooms = useMemo(() => {
+        const backendRooms = [
+            ...(openRoomsQuery.data ?? []),
+            ...(myRoomsQuery.data ?? []),
+        ];
+        const byId = new Map<string, StudyRequestOut>();
+        for (const room of backendRooms) {
+            byId.set(room.id, room);
+        }
+        return Array.from(byId.values());
+    }, [openRoomsQuery.data, myRoomsQuery.data]);
+
+    const effectiveTopicId = topics.some((t) => t.id === newTopicId)
+        ? newTopicId
+        : topics[0]?.id ?? "";
+
+    const query = search.trim().toLowerCase();
+
+    const filteredRequests = allRooms.filter((req) => {
+        const creatorName = req.members[0]?.fullname ?? "";
+        const memberNames = req.members.map((m) => m.fullname).join(" ");
+
         const matchesSearch =
-            req.user_name.toLowerCase().includes(search.toLowerCase()) ||
-            req.topic_name.toLowerCase().includes(search.toLowerCase()) ||
-            req.course.toLowerCase().includes(search.toLowerCase()) ||
-            req.note.toLowerCase().includes(search.toLowerCase());
+            !query ||
+            creatorName.toLowerCase().includes(query) ||
+            memberNames.toLowerCase().includes(query) ||
+            req.topic.name.toLowerCase().includes(query) ||
+            req.topic.course.toLowerCase().includes(query) ||
+            req.note.toLowerCase().includes(query);
 
         const matchesTopic = selectedTopic === "all" || req.topic_id === selectedTopic;
         const matchesStatus = statusFilter === "all" || req.status === statusFilter;
@@ -136,57 +101,67 @@ export default function Home() {
         return matchesSearch && matchesTopic && matchesStatus;
     });
 
-    const handleAcceptPair = (req: StudyRequest) => {
-        const updatedCount = Math.min(req.current_members + 1, req.max_members);
-        const updatedStatus: RequestStatus =
-            updatedCount >= req.max_members ? "matched" : "open";
+    const myPods = myRoomsQuery.data ?? [];
 
-        const updatedReq: StudyRequest = {
-            ...req,
-            current_members: updatedCount,
-            status: updatedStatus,
-        };
+    const joinMutation = useMutation({
+        mutationFn: (requestId: string) => joinStudyRoom(requestId),
+        onSuccess: (room) => {
+            queryClient.invalidateQueries({ queryKey: ["rooms", "open"] });
+            queryClient.invalidateQueries({ queryKey: ["rooms", "mine"] });
+            toast.success(`Joined ${room.topic.name}`);
+        },
+        onError: (err) => {
+            const msg =
+                axios.isAxiosError(err) && typeof err.response?.data?.detail === "string"
+                    ? err.response.data.detail
+                    : "Couldn't join room right now.";
+            toast.error(msg);
+        },
+    });
 
-        setRequests((prev) => prev.map((r) => (r.id === req.id ? updatedReq : r)));
-        setMyPods((prev) =>
-            prev.some((p) => p.id === req.id) ? prev : [updatedReq, ...prev]
-        );
+    const createMutation = useMutation({
+        mutationFn: createStudyRoom,
+        onSuccess: (room) => {
+            queryClient.invalidateQueries({ queryKey: ["rooms", "open"] });
+            queryClient.invalidateQueries({ queryKey: ["rooms", "mine"] });
+            setIsModalOpen(false);
+            setNewNote("");
+            setNewStartTime("");
+            setStatusFilter("open");
+            toast.success(`Published ${room.topic.name} room`);
+        },
+        onError: (err) => {
+            const msg =
+                axios.isAxiosError(err) && typeof err.response?.data?.detail === "string"
+                    ? err.response.data.detail
+                    : "Couldn't publish room while offline.";
+            toast.error(msg);
+        },
+    });
+
+    const handleLogout = () => {
+        clearToken();
+        queryClient.clear();
+        navigate("/login", { replace: true });
     };
 
     const handleCreateRequest = (e: SubmitEvent) => {
         e.preventDefault();
-        const topic = MOCK_TOPICS.find((t) => t.id === newTopicId) || MOCK_TOPICS[0];
+        if (!effectiveTopicId) {
+            toast.error("Please wait for topics to load before publishing.");
+            return;
+        }
 
-        const created: StudyRequest = {
-            id: `r-${Date.now()}`,
-            user_name: "You",
-            department: "Software Eng",
-            topic_id: topic.id,
-            course: topic.course,
-            topic_name: topic.name,
-            note: newNote.trim() || `Studying ${topic.name} together.`,
-            start_time: newStartTime
-                ? new Date(newStartTime).toLocaleString([], {
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                })
-                : "Today, Soon",
+        const isoStart = newStartTime
+            ? new Date(newStartTime).toISOString()
+            : new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+        createMutation.mutate({
+            topic_id: effectiveTopicId,
+            start_time: isoStart,
             duration_minutes: newDuration,
             max_members: newMaxMembers,
-            current_members: 1,
-            status: "open",
-        };
-
-        setRequests((prev) => [created, ...prev]);
-        setMyPods((prev) => [created, ...prev]);
-        setNewNote("");
-        setNewStartTime("");
-        setNewDuration(60);
-        setNewMaxMembers(2);
-        setIsModalOpen(false);
-        setStatusFilter("open");
+        });
     };
 
     return (
@@ -212,21 +187,22 @@ export default function Home() {
                             <Plus size={16} className="shrink-0" />
                             Post Request
                         </button>
-                        <a
-                            href="/"
+                        <button
+                            type="button"
+                            onClick={handleLogout}
                             aria-label="Log out"
-                            className="nb-btn bg-surface p-2 text-neutral-800"
+                            className="nb-btn bg-surface p-2 text-neutral-800 cursor-pointer"
                         >
                             <LogOut size={16} className="shrink-0" />
-                        </a>
+                        </button>
                     </div>
                 </div>
             </header>
 
-            {/* Main Content */}
+
             <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 flex-1">
-                {/* Optional Profile-Completion Nudge (replaces separate /onboarding) */}
-                {showProfileBanner && (
+
+                {showProfileBanner && !(me?.department && me?.bio) && (
                     <div className="mb-6 nb-card bg-[var(--color-accent-mint)] p-4 flex flex-wrap items-center justify-between gap-3 shadow-[4px_4px_0_#141412]">
                         <div className="flex items-center gap-2.5 text-sm font-bold">
                             <Sparkles size={18} className="shrink-0" />
@@ -236,12 +212,12 @@ export default function Home() {
               </span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                            <a
-                                href="/profile"
+                            <Link
+                                to="/profile"
                                 className="nb-btn bg-surface px-3 py-1.5 text-xs whitespace-nowrap"
                             >
                                 Finish Profile
-                            </a>
+                            </Link>
                             <button
                                 type="button"
                                 onClick={() => setShowProfileBanner(false)}
@@ -254,7 +230,7 @@ export default function Home() {
                     </div>
                 )}
 
-                {/* Heading */}
+
                 <div className="mb-6">
                     <h1 className="text-2xl sm:text-3xl font-black tracking-tight flex flex-wrap items-center gap-2">
                         Open Study
@@ -267,11 +243,11 @@ export default function Home() {
                     </p>
                 </div>
 
-                {/* Layout Grid: Feed (Left) + Side Strip (Right) */}
+
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-                    {/* Left Column: Filters + Request Cards */}
+
                     <div className="lg:col-span-8 flex flex-col gap-5">
-                        {/* Search & Filters */}
+
                         <div className="nb-card bg-surface p-4 shadow-[4px_4px_0_#141412] flex flex-col gap-3">
                             <div className="flex flex-col sm:flex-row gap-3">
                                 <div className="relative flex-1">
@@ -294,7 +270,7 @@ export default function Home() {
                                     className="rounded-xl border-[2.5px] border-ink bg-[#FBF4DF] px-3 py-2 text-sm font-bold focus:outline-none focus:bg-white sm:w-52"
                                 >
                                     <option value="all">All Topics</option>
-                                    {MOCK_TOPICS.map((t) => (
+                                    {topics.map((t) => (
                                         <option key={t.id} value={t.id}>
                                             {t.course} — {t.name}
                                         </option>
@@ -324,7 +300,7 @@ export default function Home() {
                             </div>
                         </div>
 
-                        {/* Cards Grid */}
+
                         {filteredRequests.length === 0 ? (
                             <div className="nb-card bg-surface p-10 text-center shadow-[4px_4px_0_#141412]">
                                 <BookOpen size={32} className="mx-auto mb-3 text-neutral-500" />
@@ -345,7 +321,7 @@ export default function Home() {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                                 {filteredRequests.map((req) => {
                                     const isJoined = myPods.some((p) => p.id === req.id);
-                                    const isFull = req.status === "matched";
+                                    const isFull = req.status !== "open" || req.members.length >= req.max_members;
 
                                     return (
                                         <article
@@ -353,17 +329,17 @@ export default function Home() {
                                             className="nb-card bg-surface p-5 shadow-[4px_4px_0_#141412] flex flex-col justify-between gap-4"
                                         >
                                             <div>
-                                                {/* Header row */}
+
                                                 <div className="flex items-start justify-between gap-2 mb-3">
                                                     <div className="min-w-0">
-                            <span className="inline-block rounded-md border-2 border-ink bg-[#F7F1E1] px-2 py-0.5 text-[11px] font-black uppercase tracking-wide mb-1.5">
-                              {req.course}
-                            </span>
+                           <span className="inline-block rounded-md border-2 border-ink bg-[#F7F1E1] px-2 py-0.5 text-[11px] font-black uppercase tracking-wide mb-1.5">
+  {req.topic.course}
+</span>
                                                         <h2 className="text-base font-black leading-snug">
-                                                            {req.topic_name}
+                                                            {req.topic.name}
                                                         </h2>
                                                         <p className="text-xs font-bold text-neutral-600">
-                                                            {req.user_name} • {req.department}
+                                                            {req.members[0]?.fullname ?? "Host"} • {req.members[0]?.department ?? "Student"}
                                                         </p>
                                                     </div>
 
@@ -382,7 +358,7 @@ export default function Home() {
                                                     {req.note}
                                                 </p>
 
-                                                {/* Meta pills */}
+
                                                 <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-neutral-700">
                           <span className="inline-flex items-center gap-1">
                             <Clock size={14} className="shrink-0" />
@@ -390,12 +366,12 @@ export default function Home() {
                           </span>
                                                     <span className="inline-flex items-center gap-1">
                             <Users size={14} className="shrink-0" />
-                                                        {req.current_members}/{req.max_members}
+                                                        {req.members.length}/{req.max_members}
                           </span>
                                                 </div>
                                             </div>
 
-                                            {/* Action button */}
+
                                             {isJoined ? (
                                                 <a
                                                     href={`/sessions/${req.id}`}
@@ -407,8 +383,8 @@ export default function Home() {
                                             ) : (
                                                 <button
                                                     type="button"
-                                                    disabled={isFull}
-                                                    onClick={() => handleAcceptPair(req)}
+                                                    disabled={isFull || joinMutation.isPending}
+                                                    onClick={() => joinMutation.mutate(req.id)}
                                                     className="nb-btn bg-[var(--color-accent-yellow)] w-full py-2.5 text-xs sm:text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
                                                 >
                                                     <ThumbsUp size={15} className="shrink-0" />
@@ -422,9 +398,9 @@ export default function Home() {
                         )}
                     </div>
 
-                    {/* Right Column: Active Pods + Mini Leaderboard */}
+
                     <aside className="lg:col-span-4 flex flex-col gap-5">
-                        {/* My Active Pods */}
+
                         <div className="nb-card bg-surface p-5 shadow-[4px_4px_0_#141412]">
                             <h2 className="text-sm font-black uppercase tracking-wider mb-3">
                                 My Active Pods ({myPods.length})
@@ -444,10 +420,10 @@ export default function Home() {
                                         >
                                             <div className="min-w-0">
                                                 <p className="text-sm font-black truncate">
-                                                    {pod.topic_name}
+                                                    {pod.topic.name}
                                                 </p>
                                                 <p className="text-xs font-bold text-neutral-600 truncate">
-                                                    {pod.start_time} • {pod.current_members}/
+                                                    {pod.start_time} • {pod.members.length}/
                                                     {pod.max_members}
                                                 </p>
                                             </div>
@@ -458,7 +434,7 @@ export default function Home() {
                             )}
                         </div>
 
-                        {/* Mini Leaderboard Peek */}
+
                         <div className="nb-card bg-[var(--color-accent-yellow)] p-5 shadow-[4px_4px_0_#141412]">
                             <div className="flex items-center justify-between mb-3">
                                 <h2 className="text-sm font-black uppercase tracking-wider inline-flex items-center gap-1.5">
@@ -491,7 +467,7 @@ export default function Home() {
                 </div>
             </main>
 
-            {/* Post Request Modal */}
+
             {isModalOpen && (
                 <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
                     <div className="w-full max-w-md nb-card bg-surface p-6 shadow-[6px_6px_0_#141412]">
@@ -515,15 +491,20 @@ export default function Home() {
                                     Topic
                                 </label>
                                 <select
-                                    value={newTopicId}
+                                    value={effectiveTopicId}
                                     onChange={(e) => setNewTopicId(e.target.value)}
-                                    className="w-full rounded-xl border-[2.5px] border-ink bg-[#FBF4DF] px-3 py-2.5 text-sm font-bold"
+                                    disabled={topics.length === 0}
+                                    className="nb-input w-full"
                                 >
-                                    {MOCK_TOPICS.map((t) => (
-                                        <option key={t.id} value={t.id}>
-                                            {t.course} — {t.name}
-                                        </option>
-                                    ))}
+                                    {topics.length === 0 ? (
+                                        <option value="">Loading topics...</option>
+                                    ) : (
+                                        topics.map((t) => (
+                                            <option key={t.id} value={t.id}>
+                                                {t.course} — {t.name}
+                                            </option>
+                                        ))
+                                    )}
                                 </select>
                             </div>
 

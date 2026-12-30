@@ -9,6 +9,9 @@ import {
     ArrowRight,
     ArrowLeft,
 } from "lucide-react";
+import {register} from "../lib/authApi.ts"
+import {useNavigate} from "react-router";
+import {setToken} from "../lib/api.ts";
 
 export default function SignUp() {
     const [fullName, setFullName] = useState("");
@@ -19,34 +22,28 @@ export default function SignUp() {
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const navigate = useNavigate();
 
-    const handleSubmit = async (e: SubmitEvent) => {
-        e.preventDefault();
-        setError(null);
-        setLoading(true);
-
-        const payload = {
-            full_name: fullName.trim(),
+const handleSubmit =async (e: SubmitEvent) => {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+    try{
+        const data = await register({
+            fullname: fullName.trim(),
             email: email.trim(),
             password,
-            department: department.trim() || null,
-            bio: bio.trim() || null,
-        };
+        });
+        setToken(data.access_token);
+        navigate("/home");
+    }catch (err:any){
+        setError(err?.response?.data?.detail || "Could not create account");
+    }finally {
+        setLoading(false);
+    }
+}
 
-        try {
-            // TODO: Replace with your FastAPI /auth/register endpoint
-            // const res = await fetch(`${API_URL}/auth/register`, {
-            //   method: "POST",
-            //   headers: { "Content-Type": "application/json" },
-            //   body: JSON.stringify(payload),
-            // });
-            console.log("SignUp payload:", payload);
-        } catch {
-            setError("Could not create your account. Please try again.");
-        } finally {
-            setLoading(false);
-        }
-    };
+
 
     return (
         <div className="min-h-screen bg-canvas flex flex-col justify-between">

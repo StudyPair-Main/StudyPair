@@ -1,26 +1,38 @@
 import {api} from "./api"
-import {getDeviceId} from "./device.ts";
+
 
 export type User = {
-    id: string | number
-    username: string
-    full_name: string
-    email: string
-    role: string
+    id: string | number;
+    username: string;
+    full_name: string;
+    department?: string |null;
+    bio?: string |null;
+    points:number;
+}
+type AuthResponse = {
+    access_token: string;
+    user: User;
 }
 
-type LoginSubmit = { access_token: string; user: User }
 
 export async function login(email:string, password:string) {
-    const {data} = await api.post<LoginSubmit>('/auth/login', {
+    const {data} = await api.post<AuthResponse>('/auth/login', {
         email,
         password,
-        device_id:getDeviceId()
-    })
+    });
     return data
 }
 
+export async function register(payload: {
+    fullname: string;
+    email: string;
+    password: string;
+}) {
+    const { data } = await api.post<AuthResponse>('/auth/register', payload);
+    return data;
+}
+
 export async function getMe(){
-    const {data} =await api.get<User>('auth/me')
+    const {data} =await api.get<User>('/users/me')
     return data
 }

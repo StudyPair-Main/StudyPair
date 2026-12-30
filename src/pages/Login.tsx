@@ -1,5 +1,8 @@
 import { useState, type SubmitEvent } from "react";
 import { Mail, Lock, Eye, EyeOff, ArrowRight, ArrowLeft } from "lucide-react";
+import {useNavigate} from "react-router";
+import {login} from "../lib/authApi.ts"
+import {setToken} from "../lib/api.ts";
 
 export default function Login() {
     const [email, setEmail] = useState("");
@@ -7,22 +10,22 @@ export default function Login() {
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const navigate = useNavigate();
 
     const handleSubmit = async (e: SubmitEvent) => {
         e.preventDefault();
-        setError(null);
+        setError("");
         setLoading(true);
-
-        try {
-            // TODO: Replace with your FastAPI /auth/login endpoint
-            // const res = await fetch(`${API_URL}/auth/login`, { ... });
-            console.log("Login payload:", { email, password });
-        } catch {
-            setError("Invalid email or password. Please try again.");
-        } finally {
+        try{
+            const data = await login(email, password);
+            setToken(data.access_token)
+            navigate("/home");
+        }catch{
+            setError("Invalid email or password");
+        }finally {
             setLoading(false);
         }
-    };
+    }
 
     return (
         <div className="min-h-screen bg-canvas flex flex-col justify-between">
