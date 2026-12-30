@@ -94,6 +94,5 @@ export const getRoomMessages = (requestId: string) =>
     .then((r) => r.data);
 
 export const sendRoomMessage = (requestId: string, body: string) =>
-  api
-    .post<RoomMessageOut>(`/study-requests/${requestId}/messages`, { body })
+  api.post<RoomMessageOut>(`/study-requests/${requestId}/messages`, { body })
     .then((r) => r.data);

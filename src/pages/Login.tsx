@@ -78,7 +78,7 @@ export default function Login() {
                     )}
 
                     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-                        {/* Email */}
+                 
                         <div>
                             <label
                                 htmlFor="email"

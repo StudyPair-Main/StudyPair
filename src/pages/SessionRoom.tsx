@@ -85,7 +85,7 @@ const meQuery = useQuery({
     refetchInterval: 3000,
   });
 
-  
+
   useEffect(() => {
     if (!roomId) return;
 
@@ -295,7 +295,7 @@ const meQuery = useQuery({
                 </button>
               )}
             {room?.status === "completed" && (
-              <span className="rounded-md border-2 border-ink bg-[var(--color-accent-mint)] px-3 py-1.5 text-xs font-black uppercase">
+              <span className="rounded-md border-2 border-ink bg-accent-mint px-3 py-1.5 text-xs font-black uppercase">
                 Completed
               </span>
             )}
