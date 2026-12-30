@@ -29,7 +29,7 @@ export default function Login() {
 
     return (
         <div className="min-h-screen bg-canvas flex flex-col justify-between">
-            {/* Top Bar */}
+           
             <header className="w-full border-b-[3px] border-ink bg-canvas">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between">
                     <a href="/" className="flex items-center gap-2 shrink-0">
@@ -53,7 +53,7 @@ export default function Login() {
                 </div>
             </header>
 
-            {/* Main Centered Card */}
+          
             <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-10 sm:py-16">
                 <div className="w-full max-w-md nb-card bg-surface p-6 sm:p-8 shadow-[6px_6px_0_#141412]">
                     <div className="mb-6">

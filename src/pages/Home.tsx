@@ -16,14 +16,14 @@ import {
 import toast from "react-hot-toast";
 import axios from "axios";
 import {useQuery, useMutation, useQueryClient} from "@tanstack/react-query";
-import {createStudyRoom, fetchMyRooms, fetchOpenRooms, fetchTopics, joinStudyRoom, type StudyRequestOut, type TopicOut,} from "../lib/roomsApi";
+import {createStudyRoom, fetchMyRooms, fetchOpenRooms, fetchTopics, joinStudyRoom, type StudyRequestOut, type TopicOut, createTopic} from "../lib/roomsApi";
 import {useNavigate, Link} from "react-router"
 import {useMe} from "../lib/useMe.ts";
 import {clearToken, getToken} from "../lib/api.ts";
 
-export default function Home() {
 
-    const [newTopicId, setNewTopicId] = useState("");
+export default function Home() {
+    const [topicInput, setTopicInput] = useState("")
     const [newStartTime, setNewStartTime] = useState("");
     const [newDuration, setNewDuration] = useState(60);
     const [newMaxMembers, setNewMaxMembers] = useState(2);
@@ -77,9 +77,7 @@ export default function Home() {
         return Array.from(byId.values());
     }, [openRoomsQuery.data, myRoomsQuery.data]);
 
-    const effectiveTopicId = topics.some((t) => t.id === newTopicId)
-        ? newTopicId
-        : topics[0]?.id ?? "";
+
 
     const query = search.trim().toLowerCase();
 
@@ -145,28 +143,57 @@ export default function Home() {
         navigate("/login", { replace: true });
     };
 
-    const handleCreateRequest = (e: SubmitEvent) => {
-        e.preventDefault();
-        if (!effectiveTopicId) {
-            toast.error("Please wait for topics to load before publishing.");
-            return;
-        }
+const handleCreateRequest = async (e: SubmitEvent) => {
+  e.preventDefault();
+  const raw = topicInput.trim();
+  if (!raw) {
+    toast.error("Please select or enter a topic.");
+    return;
+  }
 
-        const isoStart = newStartTime
-            ? new Date(newStartTime).toISOString()
-            : new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  const existing = topics.find(
+    (t) =>
+      `${t.course} — ${t.name}`.toLowerCase() === raw.toLowerCase() ||
+      t.name.toLowerCase() === raw.toLowerCase()
+  );
 
-        createMutation.mutate({
-            topic_id: effectiveTopicId,
-            start_time: isoStart,
-            duration_minutes: newDuration,
-            max_members: newMaxMembers,
-        });
-    };
+  let topicId = existing?.id;
+
+  if (!topicId) {
+    const [coursePart, ...rest] = raw.split(/—|-/);
+    const course = rest.length > 0 ? coursePart.trim() : "General";
+    const name = rest.length > 0 ? rest.join(" - ").trim() : raw;
+
+    try {
+      const created = await createTopic({
+        course,
+        name,
+        description: `${course} - ${name}`,
+        category: "General",
+      });
+      topicId = created.id;
+      queryClient.invalidateQueries({ queryKey: ["topics"] });
+    } catch {
+      toast.error("Could not create that custom topic.");
+      return;
+    }
+  }
+
+  const isoStart = newStartTime
+    ? new Date(newStartTime).toISOString()
+    : new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+  createMutation.mutate({
+    topic_id: topicId,
+    start_time: isoStart,
+    duration_minutes: newDuration,
+    max_members: newMaxMembers,
+  });
+};
 
     return (
         <div className="min-h-screen bg-canvas flex flex-col">
-            {/* Top Bar */}
+          
             <header className="w-full border-b-[3px] border-ink bg-canvas sticky top-0 z-20">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
                     <a href="/" className="flex items-center gap-2 shrink-0">
@@ -490,22 +517,25 @@ export default function Home() {
                                 <label className="block text-xs font-extrabold uppercase tracking-wider mb-1">
                                     Topic
                                 </label>
-                                <select
-                                    value={effectiveTopicId}
-                                    onChange={(e) => setNewTopicId(e.target.value)}
-                                    disabled={topics.length === 0}
-                                    className="nb-input w-full"
-                                >
-                                    {topics.length === 0 ? (
-                                        <option value="">Loading topics...</option>
-                                    ) : (
-                                        topics.map((t) => (
-                                            <option key={t.id} value={t.id}>
-                                                {t.course} — {t.name}
-                                            </option>
-                                        ))
-                                    )}
-                                </select>
+                               <div>
+  <label className="block text-xs font-black uppercase mb-1">
+    Topic (pick or type your own)
+  </label>
+  <input
+    type="text"
+    list="study-topics-list"
+    value={topicInput}
+    onChange={(e) => setTopicInput(e.target.value)}
+    placeholder="e.g. CSC 201 — Data Structures"
+    className="nb-input w-full"
+    required
+  />
+  <datalist id="study-topics-list">
+    {topics.map((t) => (
+      <option key={t.id} value={`${t.course} — ${t.name}`} />
+    ))}
+  </datalist>
+</div>
                             </div>
 
                             <div className="grid grid-cols-2 gap-3">

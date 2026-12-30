@@ -1,4 +1,7 @@
 import { useState, useRef, useEffect, type SubmitEvent } from "react";
+import { useNavigate, useParams, Link } from "react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import toast from "react-hot-toast";
 import {
   ArrowLeft,
   Send,
@@ -12,13 +15,26 @@ import {
   Pause,
   RotateCcw,
 } from "lucide-react";
+import {
+  cancelStudyRoom,
+  endStudyRoom,
+  getRoomMessages,
+  getStudyRoom,
+  joinStudyRoom,
+  leaveStudyRoom,
+  sendRoomMessage,
+  startStudyRoom,
+  type RoomMessageOut,
+} from "../lib/roomsApi";
+import { api } from "../lib/api";
+import { supabase } from "../lib/supabase" 
 
-interface Message {
+interface CurrentUser {
   id: string;
-  sender: string;
-  isMe: boolean;
-  text: string;
-  time: string;
+  email: string;
+  fullname: string;
+  department: string | null;
+  bio: string | null;
 }
 
 interface ChecklistItem {
@@ -27,35 +43,12 @@ interface ChecklistItem {
   done: boolean;
 }
 
-const MEMBERS = [
-  { id: "m1", name: "You", dept: "Software Eng", online: true },
-  { id: "m2", name: "Tunde O.", dept: "Software Eng", online: true },
-];
-
-const getTime = () =>
-  new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
 export default function SessionRoom() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "1",
-      sender: "Tunde O.",
-      isMe: false,
-      text: "Hey! Ready to tackle graph theory and recurrence relations?",
-      time: "4:01 PM",
-    },
-    {
-      id: "2",
-      sender: "You",
-      isMe: true,
-      text: "Yes! Let's knock out 3 practice problems first.",
-      time: "4:02 PM",
-    },
-  ]);
+  const { id: roomId } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
   const [input, setInput] = useState("");
-  const [completed, setCompleted] = useState(false);
-
-
   const [checklist, setChecklist] = useState<ChecklistItem[]>([
     { id: "c1", text: "Review BFS vs DFS notes", done: true },
     { id: "c2", text: "Solve 3 recurrence relation problems", done: false },
@@ -63,16 +56,76 @@ export default function SessionRoom() {
   ]);
   const [newTask, setNewTask] = useState("");
 
-  // Simple 45-min countdown timer
+  
   const DEFAULT_SECONDS = 45 * 60;
   const [secondsLeft, setSecondsLeft] = useState(DEFAULT_SECONDS);
   const [running, setRunning] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
+const meQuery = useQuery({
+  queryKey: ["current-user"],
+  queryFn: () => api.get<CurrentUser>("/users/me").then((r) => r.data),
+  staleTime: 5 * 60 * 1000,
+  retry: false,
+});
+
+  const currentUserId = meQuery.data?.id ?? "";
+
+  const roomQuery = useQuery({
+    queryKey: ["study-room", roomId],
+    queryFn: () => getStudyRoom(roomId!),
+    enabled: !!roomId,
+  });
+
+  const messagesQuery = useQuery({
+    queryKey: ["room-messages", roomId],
+    queryFn: () => getRoomMessages(roomId!),
+    enabled: !!roomId,
+    refetchInterval: 3000,
+  });
+
+  
+  useEffect(() => {
+    if (!roomId) return;
+
+    const channel = supabase
+      .channel(`room-messages-${roomId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "messages",
+          filter: `request_id=eq.${roomId}`,
+        },
+        (payload) => {
+          const incoming = payload.new as RoomMessageOut;
+          queryClient.setQueryData<RoomMessageOut[]>(
+            ["room-messages", roomId],
+            (prev = []) =>
+              prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+          );
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [roomId, queryClient]);
+
+  const room = roomQuery.data;
+  const messages = messagesQuery.data ?? [];
+  const members = room?.members ?? [];
+
+  const isHost = !!room && !!currentUserId && room.user_id === currentUserId;
+  const isMember = !!currentUserId && members.some((m) => m.id === currentUserId);
+  const isClosed = room?.status === "completed" || room?.status === "cancelled";
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages.length]);
 
   useEffect(() => {
     if (!running || secondsLeft <= 0) return;
@@ -83,16 +136,64 @@ export default function SessionRoom() {
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const secs = String(secondsLeft % 60).padStart(2, "0");
 
+  const sendMsgMutation = useMutation({
+    mutationFn: (body: string) => sendRoomMessage(roomId!, body),
+    onSuccess: (created) => {
+      setInput("");
+      queryClient.setQueryData<RoomMessageOut[]>(
+        ["room-messages", roomId],
+        (prev = []) =>
+          prev.some((m) => m.id === created.id) ? prev : [...prev, created]
+      );
+    },
+    onError: () => {
+      toast.error("Could not send message.");
+    },
+  });
+
+  const lifecycleMutation = useMutation({
+    mutationFn: async (
+      action: "join" | "leave" | "cancel" | "start" | "end"
+    ) => {
+      if (!roomId) throw new Error("Missing room id");
+      if (action === "join") return joinStudyRoom(roomId);
+      if (action === "leave") return leaveStudyRoom(roomId);
+      if (action === "cancel") return cancelStudyRoom(roomId);
+      if (action === "start") return startStudyRoom(roomId);
+      return endStudyRoom(roomId);
+    },
+    onSuccess: (updated, action) => {
+      queryClient.setQueryData(["study-room", roomId], updated);
+      queryClient.invalidateQueries({ queryKey: ["my-rooms"] });
+      queryClient.invalidateQueries({ queryKey: ["open-rooms"] });
+
+      if (action === "leave") {
+        toast.success("Left study room.");
+        navigate("/home");
+      } else if (action === "cancel") {
+        toast.success("Study room cancelled.");
+        navigate("/home");
+      } else if (action === "start") {
+        toast.success("Session started!");
+      } else if (action === "end") {
+        toast.success("Session completed!");
+      } else if (action === "join") {
+        toast.success("Joined study room!");
+        queryClient.invalidateQueries({ queryKey: ["room-messages", roomId] });
+      }
+    },
+    onError: () => {
+      toast.error("Could not update study room.");
+    },
+  });
+
   const handleSend = (e: SubmitEvent) => {
     e.preventDefault();
     const trimmed = input.trim();
-    if (!trimmed) return;
-
-    setMessages((prev) => [
-      ...prev,
-      { id: `m-${Date.now()}`, sender: "You", isMe: true, text: trimmed, time: getTime() },
-    ]);
-    setInput("");
+    if (!trimmed || !roomId || !isMember || isClosed || sendMsgMutation.isPending) {
+      return;
+    }
+    sendMsgMutation.mutate(trimmed);
   };
 
   const handleAddTask = (e: SubmitEvent) => {
@@ -118,36 +219,92 @@ export default function SessionRoom() {
       <header className="w-full border-b-[3px] border-ink bg-canvas sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <a
-              href="/home"
+            <Link
+              to="/home"
               className="nb-btn bg-surface px-3 py-1.5 text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0"
             >
               <ArrowLeft size={16} />
               <span className="hidden sm:inline">Dashboard</span>
-            </a>
+            </Link>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="rounded-md border-2 border-ink bg-[var(--color-accent-yellow)] px-2 py-0.5 text-[10px] font-black uppercase">
-                  MTH 201
+                  {room?.topic.course ?? "ROOM"}
                 </span>
                 <h1 className="text-sm sm:text-lg font-black truncate">
-                  Discrete Math Pod
+                  {roomQuery.isLoading
+                    ? "Loading room..."
+                    : room?.topic.name ?? "Study Room"}
                 </h1>
               </div>
             </div>
           </div>
 
-<button
-            type="button"
-            disabled={completed}
-            onClick={() => setCompleted(true)}
-            className={`nb-btn px-3.5 py-2 text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0 ${
-              completed ? "bg-[var(--color-accent-mint)]" : "bg-[var(--color-accent-yellow)]"
-            }`}
-          >
-            <Trophy size={16} className="shrink-0" />
-            {completed ? "Completed (+50 pts)" : "Mark Complete"}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!isMember && room?.status === "open" && (
+              <button
+                type="button"
+                disabled={lifecycleMutation.isPending}
+                onClick={() => lifecycleMutation.mutate("join")}
+                className="nb-btn bg-[var(--color-accent-mint)] px-3 py-2 text-xs font-black"
+              >
+                Join Room
+              </button>
+            )}
+            {isHost && (room?.status === "open" || room?.status === "matched") && (
+              <button
+                type="button"
+                disabled={lifecycleMutation.isPending}
+                onClick={() => lifecycleMutation.mutate("start")}
+                className="nb-btn bg-[var(--color-accent-yellow)] px-3 py-2 text-xs font-black"
+              >
+                Start Session
+              </button>
+            )}
+            {isHost && room?.status === "in_progress" && (
+              <button
+                type="button"
+                disabled={lifecycleMutation.isPending}
+                onClick={() => lifecycleMutation.mutate("end")}
+                className="nb-btn bg-[var(--color-accent-mint)] px-3.5 py-2 text-xs sm:text-sm inline-flex items-center gap-1.5"
+              >
+                <Trophy size={16} className="shrink-0" />
+                Finish Studying
+              </button>
+            )}
+            {isHost && room?.status === "open" && (
+              <button
+                type="button"
+                disabled={lifecycleMutation.isPending}
+                onClick={() => lifecycleMutation.mutate("cancel")}
+                className="nb-btn bg-surface px-3 py-2 text-xs font-black"
+              >
+                Cancel
+              </button>
+            )}
+            {isMember &&
+              !isHost &&
+              (room?.status === "open" || room?.status === "matched") && (
+                <button
+                  type="button"
+                  disabled={lifecycleMutation.isPending}
+                  onClick={() => lifecycleMutation.mutate("leave")}
+                  className="nb-btn bg-surface px-3 py-2 text-xs font-black"
+                >
+                  Leave
+                </button>
+              )}
+            {room?.status === "completed" && (
+              <span className="rounded-md border-2 border-ink bg-[var(--color-accent-mint)] px-3 py-1.5 text-xs font-black uppercase">
+                Completed
+              </span>
+            )}
+            {room?.status === "cancelled" && (
+              <span className="rounded-md border-2 border-ink bg-surface px-3 py-1.5 text-xs font-black uppercase">
+                Cancelled
+              </span>
+            )}
+          </div>
         </div>
       </header>
 
@@ -161,30 +318,52 @@ export default function SessionRoom() {
             </span>
             <span className="text-xs font-bold text-neutral-600 inline-flex items-center gap-1.5">
               <Users size={14} />
-              {MEMBERS.length}/2 online
+              {members.length}/{room?.max_members ?? members.length} members
             </span>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col gap-4">
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex flex-col max-w-[82%] ${
-                  msg.isMe ? "self-end items-end" : "self-start items-start"
-                }`}
-              >
-                <div
-                  className={`rounded-2xl border-[2.5px] border-ink px-4 py-2.5 text-sm font-semibold leading-relaxed shadow-[3px_3px_0_#141412] ${
-                    msg.isMe ? "bg-[var(--color-accent-yellow)]" : "bg-[#FBF4DF]"
-                  }`}
-                >
-                  {msg.text}
-                </div>
-                <span className="text-[11px] font-bold text-neutral-500 mt-1 px-1">
-                  {msg.sender} • {msg.time}
-                </span>
-              </div>
-            ))}
+            {messagesQuery.isError && !isMember ? (
+              <p className="text-sm font-bold text-neutral-600 text-center my-auto">
+                Join this study room to read and send messages.
+              </p>
+            ) : messages.length === 0 ? (
+              <p className="text-sm font-bold text-neutral-500 text-center my-auto">
+                No messages yet. Start the conversation!
+              </p>
+            ) : (
+              messages.map((msg) => {
+                const isMe = msg.sender_id === currentUserId;
+                const sender = members.find((m) => m.id === msg.sender_id);
+                const label = isMe ? "You" : sender?.fullname ?? "Member";
+                const time = new Date(msg.created_at).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                });
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col max-w-[82%] ${
+                      isMe ? "self-end items-end" : "self-start items-start"
+                    }`}
+                  >
+                    <div
+                      className={`rounded-2xl border-[2.5px] border-ink px-4 py-2.5 text-sm font-semibold leading-relaxed shadow-[3px_3px_0_#141412] ${
+                        isMe
+                          ? "bg-[var(--color-accent-yellow)]"
+                          : "bg-[#FBF4DF]"
+                      }`}
+                    >
+                      {msg.body}
+                    </div>
+                    <span className="text-[11px] font-bold text-neutral-500 mt-1 px-1">
+                      {label} • {time}
+                    </span>
+                  </div>
+                );
+              })
+            )}
             <div ref={bottomRef} />
           </div>
 
@@ -196,12 +375,21 @@ export default function SessionRoom() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Message your study partner..."
-              className="flex-1 rounded-xl border-[2.5px] border-ink bg-surface px-4 py-2.5 text-sm font-semibold focus:outline-none"
+              disabled={!isMember || isClosed || sendMsgMutation.isPending}
+              placeholder={
+                isClosed
+                  ? "This session has ended."
+                  : !isMember
+                  ? "Join the room to send messages..."
+                  : "Message your study partner..."
+              }
+              className="flex-1 rounded-xl border-[2.5px] border-ink bg-surface px-4 py-2.5 text-sm font-semibold focus:outline-none disabled:opacity-60"
             />
             <button
               type="submit"
-              disabled={!input.trim()}
+              disabled={
+                !input.trim() || !isMember || isClosed || sendMsgMutation.isPending
+              }
               className="nb-btn bg-[var(--color-accent-yellow)] px-4 py-2.5 text-sm inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0"
             >
               <Send size={16} />
@@ -224,7 +412,7 @@ export default function SessionRoom() {
                 onClick={() => {
                   setRunning(false);
                   setSecondsLeft(DEFAULT_SECONDS);
-                  }}
+                }}
                 aria-label="Reset timer"
                 className="p-1 hover:opacity-70"
               >
@@ -250,14 +438,18 @@ export default function SessionRoom() {
               In This Room
             </h2>
             <ul className="flex flex-col gap-2">
-              {MEMBERS.map((m) => (
+              {members.map((m) => (
                 <li
                   key={m.id}
                   className="flex items-center justify-between rounded-xl border-2 border-ink bg-[#FBF4DF] px-3 py-2 text-xs font-bold"
                 >
                   <div>
-                    <p className="font-black">{m.name}</p>
-                    <p className="text-neutral-600">{m.dept}</p>
+                    <p className="font-black">
+                      {m.id === currentUserId ? `${m.fullname} (You)` : m.fullname}
+                    </p>
+                    <p className="text-neutral-600">
+                      {m.department ?? "Student"}
+                    </p>
                   </div>
                   <span className="inline-block w-2.5 h-2.5 rounded-full border border-ink bg-[var(--color-accent-mint)]" />
                 </li>
@@ -287,7 +479,11 @@ export default function SessionRoom() {
                     ) : (
                       <Circle size={16} className="shrink-0" />
                     )}
-                    <span className={item.done ? "line-through text-neutral-500" : ""}>
+                    <span
+                      className={
+                        item.done ? "line-through text-neutral-500" : ""
+                      }
+                    >
                       {item.text}
                     </span>
                   </button>

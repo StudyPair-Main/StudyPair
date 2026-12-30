@@ -67,3 +67,33 @@ export const startStudyRoom = (requestId: string) =>
 
 export const endStudyRoom = (requestId: string) =>
     api.patch<StudyRequestOut>(`/study-requests/${requestId}/end`).then((r) => r.data);
+export interface CreateTopicPayload {
+    course:string;
+    name:string;
+    description:string;
+    category:string;
+}
+
+export const createTopic = (payload: CreateTopicPayload) =>
+    api.post<TopicOut>("/topics", payload).then((r) => r.data);
+
+export interface RoomMessageOut {
+  id: string;
+  request_id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+}
+
+export const getStudyRoom = (requestId: string) =>
+  api.get<StudyRequestOut>(`/study-requests/${requestId}`).then((r) => r.data);
+
+export const getRoomMessages = (requestId: string) =>
+  api
+    .get<RoomMessageOut[]>(`/study-requests/${requestId}/messages`)
+    .then((r) => r.data);
+
+export const sendRoomMessage = (requestId: string, body: string) =>
+  api
+    .post<RoomMessageOut>(`/study-requests/${requestId}/messages`, { body })
+    .then((r) => r.data);
