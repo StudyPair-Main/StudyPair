@@ -24,7 +24,7 @@ import {
   leaveStudyRoom,
   sendRoomMessage,
   startStudyRoom,
-  type RoomMessageOut,
+  type RoomMessageOut, listChecklist,createChecklistItem, updateChecklistItem, deleteChecklistItem,
 } from "../lib/roomsApi";
 import { api } from "../lib/api";
 import { supabase } from "../lib/supabase" 
@@ -37,11 +37,6 @@ interface CurrentUser {
   bio: string | null;
 }
 
-interface ChecklistItem {
-  id: string;
-  text: string;
-  done: boolean;
-}
 
 export default function SessionRoom() {
   const { id: roomId } = useParams();
@@ -49,11 +44,7 @@ export default function SessionRoom() {
   const queryClient = useQueryClient();
 
   const [input, setInput] = useState("");
-  const [checklist, setChecklist] = useState<ChecklistItem[]>([
-    { id: "c1", text: "Review BFS vs DFS notes", done: true },
-    { id: "c2", text: "Solve 3 recurrence relation problems", done: false },
-    { id: "c3", text: "Quiz each other for 10 minutes", done: false },
-  ]);
+
   const [newTask, setNewTask] = useState("");
 
   
@@ -70,6 +61,12 @@ const meQuery = useQuery({
   retry: false,
 });
 
+const checklistQuery = useQuery({
+  queryKey: ["checklist", roomId],
+  queryFn: () => listChecklist(roomId!),
+  enabled:!!roomId,
+})
+  const checklistItems = checklistQuery.data ?? [];
   const currentUserId = meQuery.data?.id ?? "";
 
   const roomQuery = useQuery({
@@ -187,6 +184,63 @@ const meQuery = useQuery({
     },
   });
 
+  const createChecklistMutation = useMutation({
+    mutationFn: (title: string) =>
+        createChecklistItem(roomId!, { title }),
+    onSuccess: () => {
+      setNewTask("");
+      toast.success("Checklist item added.");
+    },
+    onError: () => {
+      toast.error("Could not add checklist item.");
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["checklist", roomId] });
+    },
+  });
+
+  const toggleChecklistMutation = useMutation({
+    mutationFn: ({ itemId, done }: { itemId: string; done: boolean }) =>
+        updateChecklistItem(roomId!, itemId, { done }),
+    onMutate: async ({ itemId, done }) => {
+      const key = ["checklist", roomId];
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData(key);
+
+      queryClient.setQueryData(key, (old: any) => {
+        if (!old) return old;
+        const mapItems = (items: any[]) =>
+            items.map((item) => (item.id === itemId ? { ...item, done } : item));
+        return Array.isArray(old)
+            ? mapItems(old)
+            : { ...old, items: Array.isArray(old.items) ? mapItems(old.items) : old.items };
+      });
+
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous !== undefined) {
+        queryClient.setQueryData(["checklist", roomId], ctx.previous);
+      }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["checklist", roomId] });
+    },
+  });
+
+  const deleteChecklistMutation = useMutation({
+    mutationFn: (itemId: string) => deleteChecklistItem(roomId!, itemId),
+    onSuccess: () => {
+      toast.success("Checklist item removed.");
+    },
+    onError: () => {
+      toast.error("Could not remove checklist item.");
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["checklist", roomId] });
+    },
+  });
+
   const handleSend = (e: SubmitEvent) => {
     e.preventDefault();
     const trimmed = input.trim();
@@ -199,19 +253,27 @@ const meQuery = useQuery({
   const handleAddTask = (e: SubmitEvent) => {
     e.preventDefault();
     const trimmed = newTask.trim();
-    if (!trimmed) return;
-    setChecklist((prev) => [
-      ...prev,
-      { id: `c-${Date.now()}`, text: trimmed, done: false },
-    ]);
-    setNewTask("");
+    if (!trimmed || !roomId || !isMember || isClosed || createChecklistMutation.isPending) {
+      return;
+    }
+
+   createChecklistMutation.mutate(trimmed);
   };
 
-  const toggleTask = (id: string) => {
-    setChecklist((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, done: !item.done } : item))
-    );
+  const toggleTask = (itemId: string, done:boolean) => {
+    if(!roomId || !isMember || isClosed || toggleChecklistMutation.isPending) {
+      return;
+    }
+    toggleChecklistMutation.mutate({itemId, done});
   };
+
+  console.log({
+    isMember,
+    isClosed,
+    currentUserId,
+    members: members.map((m) => m.id),
+    pending: createChecklistMutation.isPending
+  });
 
   return (
     <div className="min-h-screen bg-canvas flex flex-col">
@@ -458,51 +520,91 @@ const meQuery = useQuery({
           </div>
 
           {/* Shared Checklist */}
+          {/* Shared Checklist */}
           <div className="nb-card bg-[var(--color-accent-mint)] p-5 shadow-[4px_4px_0_#141412]">
             <h2 className="text-xs font-black uppercase tracking-wider mb-1">
               Shared Checklist
             </h2>
             <p className="text-xs font-bold text-neutral-800 mb-3">
-              {checklist.filter((c) => c.done).length}/{checklist.length} done
+              {checklistItems.filter((c) => c.done).length}/{checklistItems.length} done
             </p>
 
-            <ul className="flex flex-col gap-2 mb-3">
-              {checklist.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => toggleTask(item.id)}
-                    className="w-full text-left flex items-center gap-2.5 rounded-xl border-2 border-ink bg-surface px-3 py-2 text-xs font-bold hover:bg-[#FBF4DF] transition-colors"
-                  >
-                    {item.done ? (
-                      <CheckCircle2 size={16} className="shrink-0" />
-                    ) : (
-                      <Circle size={16} className="shrink-0" />
-                    )}
-                    <span
-                      className={
-                        item.done ? "line-through text-neutral-500" : ""
-                      }
-                    >
-                      {item.text}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {checklistQuery.isLoading ? (
+                <p className="text-xs font-bold text-neutral-700 mb-3">
+                  Loading checklist...
+                </p>
+            ) : checklistQuery.isError ? (
+                <p className="text-xs font-bold text-red-700 mb-3">
+                  Could not load checklist.
+                </p>
+            ) : (
+                <ul className="flex flex-col gap-2 mb-3">
+                  {checklistItems.map((item) => (
+                      <li key={item.id} className="flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            disabled={
+                                !isMember ||
+                                isClosed ||
+                                toggleChecklistMutation.isPending
+                            }
+                            onClick={() => toggleTask(item.id, !item.done)}
+                            className="flex-1 min-w-0 text-left flex items-center gap-2.5 rounded-xl border-2 border-ink bg-surface px-3 py-2 text-xs font-bold hover:bg-[#FBF4DF] transition-colors disabled:opacity-60"
+                        >
+                          {item.done ? (
+                              <CheckCircle2 size={16} className="shrink-0" />
+                          ) : (
+                              <Circle size={16} className="shrink-0" />
+                          )}
+                          <span
+                              className={
+                                item.done ? "line-through text-neutral-500" : ""
+                              }
+                          >
+                        {item.title}
+                      </span>
+                        </button>
+                        {isMember && !isClosed && (
+                            <button
+                                type="button"
+                                disabled={deleteChecklistMutation.isPending}
+                                onClick={() => deleteChecklistMutation.mutate(item.id)}
+                                aria-label={`Delete ${item.title}`}
+                                className="nb-btn bg-surface px-2.5 py-2 text-xs font-black disabled:opacity-50 shrink-0"
+                            >
+                              ×
+                            </button>
+                        )}
+                      </li>
+                  ))}
+                </ul>
+            )}
 
             <form onSubmit={handleAddTask} className="flex gap-2">
               <input
-                type="text"
-                value={newTask}
-                onChange={(e) => setNewTask(e.target.value)}
-                placeholder="Add shared goal..."
-                className="flex-1 min-w-0 rounded-lg border-2 border-ink bg-surface px-3 py-1.5 text-xs font-semibold focus:outline-none"
+                  type="text"
+                  value={newTask}
+                  onChange={(e) => setNewTask(e.target.value)}
+                  disabled={!isMember ||  isClosed || createChecklistMutation.isPending}
+                  placeholder={
+                    isClosed
+                        ? "Session ended."
+                        : !isMember
+                            ? "Join room to add goals..."
+                            : "Add shared goal..."
+                  }
+                  className="flex-1 min-w-0 rounded-lg border-2 border-ink bg-surface px-3 py-1.5 text-xs font-semibold focus:outline-none disabled:opacity-60"
               />
               <button
-                type="submit"
-                aria-label="Add goal"
-                className="nb-btn bg-[var(--color-accent-yellow)] p-2 shrink-0"
+                  type="submit"
+                  disabled={
+                      !newTask.trim() ||
+                      !isMember ||
+                      isClosed ||
+                      createChecklistMutation.isPending
+                  }
+                  aria-label="Add goal"
+                  className="nb-btn bg-[var(--color-accent-yellow)] p-2 shrink-0 disabled:opacity-50"
               >
                 <Plus size={14} />
               </button>

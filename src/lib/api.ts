@@ -8,6 +8,7 @@ export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
 export const api = axios.create({
 baseURL: `${'https://studypair-backend.vercel.app'}/api/v1`,
 })
+// baseURL: `${'https://studypair-backend.vercel.app'}/api/v1`,
 
 api.interceptors.request.use((config) => {
     const token = getToken();

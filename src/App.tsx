@@ -3,7 +3,6 @@ import Login from './pages/Login.tsx'
 import Register from './pages/Reigister.tsx'
 import {BrowserRouter, Routes, Route} from "react-router";
 import {X} from "lucide-react"
-// import Transfer from "./pages/Transfer.tsx";
 import Home from "./pages/Home.tsx";
 import {RequireAuth} from "./components/RequireAuth.tsx";
 import toast, {ToastBar, Toaster} from "react-hot-toast";
@@ -50,14 +49,10 @@ export default function App (){
             <Route path="/register" element={<Register/>}/>
              <Route element={<RequireAuth/>}>
             <Route path="/home" element={<Home/>}/>
-            <Route path="/ai-tutor" element={<AiTutor/>}/>
+            <Route path="/ai-buddy" element={<AiTutor/>}/>
             <Route path="/sessions/:id" element={<SessionRoom/>}/>
              </Route>
-          {/*  <Route path="/register" element={<Register/>}/>*/}
 
-          {/*     <Route path="/transfer" element={<Transfer/>}/>*/}
-          {/*     <Route path="/home" element={<Home/>}/>*/}
-          {/* </Route>*/}
         </Routes>
 
       </BrowserRouter>

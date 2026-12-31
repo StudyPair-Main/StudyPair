@@ -11,6 +11,8 @@ import {Search,Plus,
     LogOut,
     Sparkles,
 } from "lucide-react";
+import {NavLink} from "react-router";
+import {AiBuddyNudge} from "../components/AiBuddyNudge.tsx";
 import toast from "react-hot-toast";
 import axios from "axios";
 import {useQuery, useMutation, useQueryClient} from "@tanstack/react-query";
@@ -204,6 +206,13 @@ const handleCreateRequest = async (e: SubmitEvent) => {
                     </a>
 
                     <div className="flex items-center gap-2 sm:gap-3">
+                        <NavLink
+                            to="/ai-buddy"
+                            className="nb-btn bg-blue-500 px-3.5 py-2 text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                            <Sparkles className="w-4 h-4" />
+                            <span>AI Buddy</span>
+                        </NavLink>
                         <button
                             type="button"
                             onClick={() => setIsModalOpen(true)}
@@ -603,6 +612,7 @@ const handleCreateRequest = async (e: SubmitEvent) => {
                     </div>
                 </div>
             )}
+            <AiBuddyNudge/>
         </div>
     );
 }

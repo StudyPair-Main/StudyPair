@@ -96,3 +96,49 @@ export const getRoomMessages = (requestId: string) =>
 export const sendRoomMessage = (requestId: string, body: string) =>
   api.post<RoomMessageOut>(`/study-requests/${requestId}/messages`, { body })
     .then((r) => r.data);
+
+export interface  ChecklistItem{
+    id: string;
+    request_id: string;
+    title: string;
+    done: boolean;
+    created_at: string;
+}
+
+export interface ChecklistListResponse {
+    items:ChecklistItem[];
+    total?: number;
+    page?: number;
+    page_size?: number;
+}
+
+export interface CreateChecklistPayload {
+    title: string;
+}
+
+export interface UpdateChecklistPayload {
+    title?:string;
+    done?: boolean;
+}
+
+export async function listChecklist(requestId: string, page = 1, page_size = 20,):Promise<ChecklistItem[]> {
+    const {data} = await api.get<ChecklistItem[] | ChecklistListResponse>(`/study-requests/${requestId}/checklist`,
+        {params:{page, page_size:page_size}}
+    );
+    return Array.isArray(data) ? data: data.items;
+}
+
+export async function createChecklistItem(requestId: string,payload:CreateChecklistPayload,):Promise<ChecklistItem> {
+    const {data} = await api.post<ChecklistItem>(`/study-requests/${requestId}/checklist`,payload
+    );
+    return data
+}
+
+export async function updateChecklistItem(requestId: string, itemId:string, payload:UpdateChecklistPayload):Promise<ChecklistItem> {
+    const {data} = await api.patch<ChecklistItem>(`/study-requests/${requestId}/checklist/${itemId}`,payload);
+    return data;
+}
+
+export async function deleteChecklistItem(requestId: string, itemId:string, ):Promise<void> {
+    await api.delete<ChecklistItem>(`/study-requests/${requestId}/checklist/${itemId}`);
+}
