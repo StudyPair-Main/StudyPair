@@ -142,3 +142,53 @@ export async function updateChecklistItem(requestId: string, itemId:string, payl
 export async function deleteChecklistItem(requestId: string, itemId:string, ):Promise<void> {
     await api.delete<ChecklistItem>(`/study-requests/${requestId}/checklist/${itemId}`);
 }
+
+export interface QuizQuestion {
+    id: string;
+    question: string;
+    options: string[];
+    correct_option?: string;
+}
+
+export interface RoomQuiz {
+    id: string;
+    room_id: string;
+    questions: QuizQuestion[];
+    created_at?: string;
+}
+
+export interface QuizSubmitResponse {
+    score: number;
+    total: number;
+    results?: Array<{
+        question_id: string;
+        selected: string;
+        correct: string;
+        is_correct: boolean;
+    }>;
+}
+
+export const getRoomQuiz = (requestId: string): Promise<RoomQuiz | null> =>
+    api
+        .get<RoomQuiz>(`/study-requests/${requestId}/quiz`)
+        .then((r) => r.data)
+        .catch((err) => {
+            const status = err?.response?.status;
+            if (status === 404 || status === 409) return null;
+            throw err;
+        });
+
+export const generateRoomQuiz = (requestId: string): Promise<RoomQuiz> =>
+    api
+        .post<RoomQuiz>(`/study-requests/${requestId}/quiz`)
+        .then((r) => r.data);
+
+export const submitRoomQuiz = (
+    requestId: string,
+    answers: Record<string, string>
+): Promise<QuizSubmitResponse> =>
+    api
+        .post<QuizSubmitResponse>(`/study-requests/${requestId}/quiz/submit`, {
+            answers,
+        })
+        .then((r) => r.data);

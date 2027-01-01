@@ -27,7 +27,8 @@ import {
   type RoomMessageOut, listChecklist,createChecklistItem, updateChecklistItem, deleteChecklistItem,
 } from "../lib/roomsApi";
 import { api } from "../lib/api";
-import { supabase } from "../lib/supabase" 
+import { supabase } from "../lib/supabase"
+import {RoomQuizTab} from "../components/RoomQuizTab.tsx";
 
 interface CurrentUser {
   id: string;
@@ -267,14 +268,7 @@ const checklistQuery = useQuery({
     toggleChecklistMutation.mutate({itemId, done});
   };
 
-  console.log({
-    isMember,
-    isClosed,
-    currentUserId,
-    members: members.map((m) => m.id),
-    pending: createChecklistMutation.isPending
-  });
-
+  console.log("room status:", room?.status, { isMember, isClosed });
   return (
     <div className="min-h-screen bg-canvas flex flex-col">
       {/* Top Bar */}
@@ -370,9 +364,9 @@ const checklistQuery = useQuery({
         </div>
       </header>
 
-      {/* Main Split Layout */}
+
       <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Live Chat */}
+
         <section className="lg:col-span-8 nb-card bg-surface shadow-[5px_5px_0_#141412] flex flex-col h-[76vh] min-h-[520px] overflow-hidden">
           <div className="border-b-[2.5px] border-ink bg-[#F7F1E1] px-4 py-3 flex items-center justify-between">
             <span className="text-xs font-black uppercase tracking-wider">
@@ -460,9 +454,9 @@ const checklistQuery = useQuery({
           </form>
         </section>
 
-        {/* Right: Timer, Members, Shared Checklist */}
+
         <aside className="lg:col-span-4 flex flex-col gap-5">
-          {/* Session Timer */}
+
           <div className="nb-card bg-[var(--color-accent-yellow)] p-5 shadow-[4px_4px_0_#141412]">
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5">
@@ -610,6 +604,16 @@ const checklistQuery = useQuery({
               </button>
             </form>
           </div>
+          {room?.status === "completed" && (
+              <div className="nb-card bg-surface p-5 shadow-[4px_4px_0_#141412]">
+                <RoomQuizTab
+                    roomId={roomId!}
+                    isMember={isMember}
+                    isClosed={isClosed}
+                    isCompleted={room?.status === "completed"}
+                />
+              </div>
+          )}
         </aside>
       </main>
     </div>

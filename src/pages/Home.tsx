@@ -208,10 +208,24 @@ const handleCreateRequest = async (e: SubmitEvent) => {
                     <div className="flex items-center gap-2 sm:gap-3">
                         <NavLink
                             to="/ai-buddy"
-                            className="nb-btn bg-blue-500 px-3.5 py-2 text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap"
+                            className={({ isActive }) =>
+                                `group relative flex items-center gap-2.5 px-3 py-2 rounded-full text-sm font-medium transition-all duration-200 ${
+                                isActive
+                                ? "bg-[#004347]/70 text-teal-200 ring-1 ring-teal-400/50 shadow-[0_0_16px_rgba(20,184,166,0.2)]"
+                                : "text-black/50  hover:text-black ring-1 ring-transparent hover:ring-teal-500 hover:bg-accent-mint"
+                            }`
+                            }
                         >
-                            <Sparkles className="w-4 h-4" />
-                            <span>AI Buddy</span>
+  <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0A1628] ring-1 ring-teal-400/40">
+    <img
+        src="/buddy.jpg"
+        alt="AI Buddy"
+        className="h-5 w-5 rounded-full object-cover transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6"
+    />
+
+      <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-[#0A1628]" />
+  </span>
+                            <span className="tracking-tight">AI Buddy</span>
                         </NavLink>
                         <button
                             type="button"
