@@ -10,14 +10,12 @@ import {
 interface RoomQuizTabProps {
     roomId: string;
     isMember: boolean;
-    isClosed?: boolean;
     isCompleted?: boolean;
 }
 
 export function RoomQuizTab({
                                 roomId,
                                 isMember,
-                                isClosed = false,
                                 isCompleted = false,
                             }: RoomQuizTabProps) {
     const queryClient = useQueryClient();
