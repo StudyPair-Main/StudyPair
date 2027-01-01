@@ -10,6 +10,7 @@ import {
 interface RoomQuizTabProps {
     roomId: string;
     isMember: boolean;
+    isClosed?: boolean;
     isCompleted?: boolean;
 }
 
