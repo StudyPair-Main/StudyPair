@@ -158,14 +158,28 @@ export interface RoomQuiz {
 }
 
 export interface QuizSubmitResponse {
-    score: number;
-    total: number;
-    results?: Array<{
+    attempt: {
+        id: string;
+        request_id: string;
+        user_id: string;
+        score: number;
+        total_questions: number;
+        created_at: string;
+    };
+    answers?: Array<{
         question_id: string;
-        selected: string;
-        correct: string;
-        is_correct: boolean;
+        question_number: number;
+        question: string;
+        options: string[];
+        selected_option?: number;
+        correct_option?: number;
+        is_correct?: boolean;
     }>;
+}
+
+export interface QuizAnswerSubmission {
+    question_id: string;
+    selected_option: number;
 }
 
 export const getRoomQuiz = (requestId: string): Promise<RoomQuiz | null> =>
@@ -185,10 +199,49 @@ export const generateRoomQuiz = (requestId: string): Promise<RoomQuiz> =>
 
 export const submitRoomQuiz = (
     requestId: string,
-    answers: Record<string, string>
-): Promise<QuizSubmitResponse> =>
-    api
-        .post<QuizSubmitResponse>(`/study-requests/${requestId}/quiz/submit`, {
-            answers,
-        })
-        .then((r) => r.data);
+    answers: QuizAnswerSubmission[] | Record<string, number>
+): Promise<QuizSubmitResponse> =>{
+    const formattedAnswers: QuizAnswerSubmission [] = Array.isArray(answers) ? answers
+    : Object.entries(answers).map(([question_id, selected_option]) =>({
+        question_id,
+        selected_option,
+    }));
+    return api.post<QuizSubmitResponse>(`/study-requests/${requestId}/quiz/submit`, {
+        answers:formattedAnswers,
+    })
+    .then((r) => r.data);
+};
+    
+export interface QuizAttemptSummary {
+  id?: string;
+  request_id?: string;
+  user_id?: string;
+  score: number;
+  total_questions: number;
+  created_at?: string;
+}
+
+export interface GradedQuizAnswer {
+  question_id: string;
+  question_number?: number;
+  question?: string;
+  options?: string[];
+  selected_option?: number;
+  correct_option?: number;
+  is_correct?: boolean;
+  explanation?: string;
+}
+
+export interface QuizAttemptResponse {
+  attempt: QuizAttemptSummary | null;
+  answers: GradedQuizAnswer[];
+}
+
+export const getMyQuizAttempt = async (
+  roomId: string
+): Promise<QuizAttemptResponse> => {
+  const { data } = await api.get<QuizAttemptResponse>(
+    `/study-requests/${roomId}/quiz/attempt`
+  );
+  return data;
+};

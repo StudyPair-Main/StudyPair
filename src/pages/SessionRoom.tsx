@@ -268,10 +268,10 @@ const checklistQuery = useQuery({
     toggleChecklistMutation.mutate({itemId, done});
   };
 
-  console.log("room status:", room?.status, { isMember, isClosed });
+  
   return (
     <div className="min-h-screen bg-canvas flex flex-col">
-      {/* Top Bar */}
+    
       <header className="w-full border-b-[3px] border-ink bg-canvas sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -367,7 +367,7 @@ const checklistQuery = useQuery({
 
       <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
-        <section className="lg:col-span-8 nb-card bg-surface shadow-[5px_5px_0_#141412] flex flex-col h-[76vh] min-h-[520px] overflow-hidden">
+        <section className="lg:col-span-8 lg:sticky lg:top-20 nb-card bg-surface shadow-[5px_5px_0_#141412] flex flex-col h-[76vh] min-h-[520px] overflow-hidden">
           <div className="border-b-[2.5px] border-ink bg-[#F7F1E1] px-4 py-3 flex items-center justify-between">
             <span className="text-xs font-black uppercase tracking-wider">
               Pod Chat
@@ -605,15 +605,15 @@ const checklistQuery = useQuery({
             </form>
           </div>
           {room?.status === "completed" && (
-              <div className="nb-card bg-surface p-5 shadow-[4px_4px_0_#141412]">
-                <RoomQuizTab
-                    roomId={roomId!}
-                    isMember={isMember}
-                    isClosed={isClosed}
-                    isCompleted={room?.status === "completed"}
-                />
-              </div>
-          )}
+  <div className="nb-card bg-surface p-5 shadow-[4px_4px_0_#141412] lg:max-h-[58vh] lg:overflow-y-auto">
+    <RoomQuizTab
+      roomId={roomId!}
+      isMember={isMember}
+      isClosed={isClosed}
+      isCompleted={room?.status === "completed"}
+    />
+  </div>
+)}
         </aside>
       </main>
     </div>
